@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Malena's Snood Adventure</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #1a0533;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      font-family: 'Arial Rounded MT Bold', Arial, sans-serif;
+    }
+    h1 {
+      color: #f9c6ff;
+      font-size: 2rem;
+      margin-bottom: 8px;
+      text-shadow: 0 0 20px #c84fff;
+      letter-spacing: 2px;
+    }
+    #scoreboard {
+      display: flex;
+      gap: 40px;
+      margin-bottom: 10px;
+      color: #fff;
+      font-size: 1.1rem;
+    }
+    #scoreboard span { color: #f0b0ff; font-weight: bold; }
+    #gameCanvas {
+      border: 3px solid #c84fff;
+      border-radius: 8px;
+      box-shadow: 0 0 30px #c84fff88;
+      cursor: crosshair;
+      display: block;
+    }
+    #message {
+      margin-top: 12px;
+      color: #f9c6ff;
+      font-size: 1.3rem;
+      min-height: 30px;
+      text-shadow: 0 0 10px #c84fff;
+    }
+    #restartBtn {
+      margin-top: 10px;
+      padding: 10px 30px;
+      background: #c84fff;
+      color: white;
+      border: none;
+      border-radius: 25px;
+      font-size: 1rem;
+      cursor: pointer;
+      display: none;
+      box-shadow: 0 0 15px #c84fff;
+    }
+    #restartBtn:hover { background: #a030dd; }
+  </style>
+</head>
+<body>
+  <h1>✨ Malena's Snood Adventure ✨</h1>
+  <div id="scoreboard">
+    Score: <span id="score">0</span> &nbsp;|&nbsp; Level: <span id="level">1</span>
+  </div>
+  <canvas id="gameCanvas" width="480" height="640"></canvas>
+  <div id="message"></div>
+  <button id="restartBtn" onclick="restartGame()">Play Again</button>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width;
+    const H = canvas.height;
+
+    const R = 26; // bubble radius
+    const COLS = 9;
+    const ROWS = 12;
+    const GRID_TOP = 10;
+    const SHOOTER_Y = H - 70;
+
+    // Character definitions
+    const CHARS = ['Ravi', 'Aidan', 'Dev'];
+    const CHAR_COLORS = {
+      Ravi:  { base: '#ff6b35', face: '#ffb899', hair: '#8b2500', label: '#fff' },
+      Aidan: { base: '#3b82f6', face: '#ffd6b0', hair: '#3d2000', label: '#fff' },
+      Dev:   { base: '#22c55e', face: '#ffe0b2', hair: '#1a1a1a', label: '#fff' },
+    };
+    const MALENA_COLOR = { base: '#c84fff', face: '#ffe0ee', hair: '#6b0080' };
+
+    let grid = [];
+    let shooter = { x: W / 2, y: SHOOTER_Y, angle: -Math.PI / 2 };
+    let current = null;
+    let next = null;
+    let bullet = null;
+    let score = 0;
+    let level = 1;
+    let gameOver = false;
+    let win = false;
+    let mouseX = W / 2, mouseY = 0;
+    let animFrame;
+
+    function randChar() {
+      return CHARS[Math.floor(Math.random() * CHARS.length)];
+    }
+
+    function colToX(col, row) {
+      const offset = (row % 2 === 0) ? 0 : R;
+      return R + col * R * 2 + offset;
+    }
+
+    function rowToY(row) {
+      return GRID_TOP + R + row * (R * 1.72);
+    }
+
+    function initGrid(filledRows) {
+      grid = [];
+      for (let row = 0; row < ROWS; row++) {
+        grid[row] = [];
+        const cols = (row % 2 === 0) ? COLS : COLS - 1;
+        for (let col = 0; col < cols; col++) {
+          grid[row][col] = (row < filledRows) ? randChar() : null;
+        }
+      }
+    }
+
+    function drawFace(x, y, r, char, alpha = 1) {
+      const c = CHAR_COLORS[char];
+      ctx.save();
+      ctx.globalAlpha = alpha;
+
+      // Bubble shadow/glow
+      ctx.shadowColor = c.base;
+      ctx.shadowBlur = 10;
+
+      // Main circle
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = c.base;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Face skin
+      ctx.beginPath();
+      ctx.arc(x, y + 2, r * 0.72, 0, Math.PI * 2);
+      ctx.fillStyle = c.face;
+      ctx.fill();
+
+      // Hair
+      ctx.beginPath();
+      ctx.arc(x, y - 2, r * 0.72, Math.PI, 0);
+      ctx.fillStyle = c.hair;
+      ctx.fill();
+
+      // Eyes
+      const eyeY = y - 1;
+      ctx.fillStyle = '#333';
+      ctx.beginPath(); ctx.arc(x - r * 0.22, eyeY, r * 0.12, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + r * 0.22, eyeY, r * 0.12, 0, Math.PI * 2); ctx.fill();
+      // Eye shine
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(x - r * 0.19, eyeY - r * 0.06, r * 0.05, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + r * 0.25, eyeY - r * 0.06, r * 0.05, 0, Math.PI * 2); ctx.fill();
+
+      // Smile
+      ctx.beginPath();
+      ctx.arc(x, y + r * 0.1, r * 0.28, 0.15, Math.PI - 0.15);
+      ctx.strokeStyle = '#555';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Name label
+      ctx.fillStyle = c.label;
+      ctx.font = `bold ${Math.floor(r * 0.45)}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(char, x, y + r - 2);
+
+      ctx.restore();
+    }
+
+    function drawMalena(x, y, r) {
+      const c = MALENA_COLOR;
+      ctx.save();
+
+      // Glow
+      ctx.shadowColor = c.base;
+      ctx.shadowBlur = 18;
+
+      // Body/base
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      const grad = ctx.createRadialGradient(x - r * 0.2, y - r * 0.2, r * 0.1, x, y, r);
+      grad.addColorStop(0, '#e879f9');
+      grad.addColorStop(1, '#7c3aed');
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Face
+      ctx.beginPath();
+      ctx.arc(x, y + 2, r * 0.72, 0, Math.PI * 2);
+      ctx.fillStyle = c.face;
+      ctx.fill();
+
+      // Hair (longer, flowy)
+      ctx.fillStyle = c.hair;
+      ctx.beginPath();
+      ctx.arc(x, y - 2, r * 0.72, Math.PI, 0);
+      ctx.fill();
+      // Hair sides
+      ctx.beginPath();
+      ctx.ellipse(x - r * 0.6, y + r * 0.2, r * 0.18, r * 0.45, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(x + r * 0.6, y + r * 0.2, r * 0.18, r * 0.45, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Eyes (bigger, expressive)
+      ctx.fillStyle = '#4a0070';
+      ctx.beginPath(); ctx.arc(x - r * 0.25, y - r * 0.05, r * 0.15, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + r * 0.25, y - r * 0.05, r * 0.15, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(x - r * 0.21, y - r * 0.09, r * 0.06, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + r * 0.29, y - r * 0.09, r * 0.06, 0, Math.PI * 2); ctx.fill();
+
+      // Smile
+      ctx.beginPath();
+      ctx.arc(x, y + r * 0.15, r * 0.3, 0.1, Math.PI - 0.1);
+      ctx.strokeStyle = '#7c3aed';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Crown/sparkle
+      ctx.fillStyle = '#fbbf24';
+      const starPoints = 5, outerR = r * 0.18, innerR = r * 0.09;
+      ctx.beginPath();
+      for (let i = 0; i < starPoints * 2; i++) {
+        const ang = (i * Math.PI) / starPoints - Math.PI / 2;
+        const rad = i % 2 === 0 ? outerR : innerR;
+        ctx.lineTo(x + Math.cos(ang) * rad, y - r * 0.8 + Math.sin(ang) * rad);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawGrid() {
+      for (let row = 0; row < ROWS; row++) {
+        const cols = grid[row] ? grid[row].length : 0;
+        for (let col = 0; col < cols; col++) {
+          const char = grid[row][col];
+          if (char) {
+            drawFace(colToX(col, row), rowToY(row), R, char);
+          }
+        }
+      }
+    }
+
+    function drawAimLine() {
+      if (gameOver) return;
+      const angle = Math.atan2(mouseY - shooter.y, mouseX - shooter.x);
+      if (angle > -Math.PI || angle < 0) {
+        ctx.save();
+        ctx.setLineDash([8, 12]);
+        ctx.strokeStyle = 'rgba(255,200,255,0.4)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(shooter.x, shooter.y);
+        // reflect off walls
+        let ax = shooter.x, ay = shooter.y;
+        let dx = Math.cos(angle), dy = Math.sin(angle);
+        for (let seg = 0; seg < 3; seg++) {
+          let dist = 300;
+          let ex = ax + dx * dist, ey = ay + dy * dist;
+          if (ex < R) { dist = (ax - R) / (-dx); ex = R; ey = ay + dy * dist; dx = -dx; }
+          else if (ex > W - R) { dist = (W - R - ax) / dx; ex = W - R; ey = ay + dy * dist; dx = -dx; }
+          ctx.lineTo(ex, ey);
+          ax = ex; ay = ey;
+          if (ey < 0) break;
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    function drawShooter() {
+      drawMalena(shooter.x, shooter.y, R + 4);
+    }
+
+    function drawQueue() {
+      // Next bubble preview
+      ctx.fillStyle = 'rgba(255,255,255,0.1)';
+      ctx.beginPath();
+      ctx.roundRect(W - 90, SHOOTER_Y - 35, 80, 70, 10);
+      ctx.fill();
+      ctx.fillStyle = '#f9c6ff';
+      ctx.font = '12px Arial';
+      ctx.textAlign = 'center';
+      ctx.fillText('NEXT', W - 50, SHOOTER_Y - 18);
+      if (next) drawFace(W - 50, SHOOTER_Y + 10, R - 4, next);
+
+      // Current bubble
+      ctx.fillStyle = 'rgba(255,255,255,0.1)';
+      ctx.beginPath();
+      ctx.roundRect(10, SHOOTER_Y - 35, 80, 70, 10);
+      ctx.fill();
+      ctx.fillStyle = '#f9c6ff';
+      ctx.font = '12px Arial';
+      ctx.textAlign = 'center';
+      ctx.fillText('SHOOT', 50, SHOOTER_Y - 18);
+      if (current) drawFace(50, SHOOTER_Y + 10, R - 4, current);
+    }
+
+    function drawBullet() {
+      if (bullet) drawFace(bullet.x, bullet.y, R, bullet.char);
+    }
+
+    function drawDangerLine() {
+      const dangerY = SHOOTER_Y - R * 2;
+      ctx.save();
+      ctx.setLineDash([6, 6]);
+      ctx.strokeStyle = 'rgba(255,80,80,0.5)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, dangerY);
+      ctx.lineTo(W, dangerY);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+
+      // Background gradient
+      const bg = ctx.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, '#1a0533');
+      bg.addColorStop(1, '#0d001f');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Stars
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      for (let i = 0; i < 40; i++) {
+        const sx = ((i * 137 + 7) % W);
+        const sy = ((i * 97 + 13) % (SHOOTER_Y - 80));
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      drawDangerLine();
+      drawGrid();
+      drawAimLine();
+      drawBullet();
+      drawShooter();
+      drawQueue();
+
+      if (gameOver) {
+        ctx.fillStyle = 'rgba(0,0,0,0.65)';
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = win ? '#fbbf24' : '#ff4444';
+        ctx.font = 'bold 48px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText(win ? '🎉 You Win!' : '💀 Game Over', W / 2, H / 2 - 20);
+        ctx.fillStyle = '#fff';
+        ctx.font = '24px Arial';
+        ctx.fillText(`Score: ${score}`, W / 2, H / 2 + 30);
+      }
+    }
+
+    function shoot() {
+      if (bullet || gameOver) return;
+      const angle = Math.atan2(mouseY - shooter.y, mouseX - shooter.x);
+      if (angle >= 0) return; // don't shoot downward
+      const speed = 12;
+      bullet = {
+        x: shooter.x, y: shooter.y,
+        dx: Math.cos(angle) * speed,
+        dy: Math.sin(angle) * speed,
+        char: current
+      };
+      current = next;
+      next = randChar();
+    }
+
+    function snapToGrid(bx, by) {
+      let bestRow = -1, bestCol = -1, bestDist = Infinity;
+      for (let row = 0; row < ROWS; row++) {
+        const cols = (row % 2 === 0) ? COLS : COLS - 1;
+        for (let col = 0; col < cols; col++) {
+          if (grid[row][col]) continue;
+          const gx = colToX(col, row), gy = rowToY(row);
+          const d = Math.hypot(bx - gx, by - gy);
+          if (d < bestDist) { bestDist = d; bestRow = row; bestCol = col; }
+        }
+      }
+      return { row: bestRow, col: bestCol };
+    }
+
+    function getNeighbors(row, col) {
+      const neighbors = [];
+      const even = row % 2 === 0;
+      const dirs = even
+        ? [[-1,-1],[-1,0],[0,-1],[0,1],[1,-1],[1,0]]
+        : [[-1,0],[-1,1],[0,-1],[0,1],[1,0],[1,1]];
+      for (const [dr, dc] of dirs) {
+        const nr = row + dr, nc = col + dc;
+        if (nr >= 0 && nr < ROWS && nc >= 0 && nc < (grid[nr] ? grid[nr].length : 0)) {
+          neighbors.push({ row: nr, col: nc });
+        }
+      }
+      return neighbors;
+    }
+
+    function flood(startRow, startCol, matchChar, visited) {
+      const key = `${startRow},${startCol}`;
+      if (visited.has(key)) return [];
+      if (!grid[startRow] || grid[startRow][startCol] !== matchChar) return [];
+      visited.add(key);
+      const found = [{ row: startRow, col: startCol }];
+      for (const n of getNeighbors(startRow, startCol)) {
+        found.push(...flood(n.row, n.col, matchChar, visited));
+      }
+      return found;
+    }
+
+    function floodConnected(startRow, startCol, visited) {
+      const key = `${startRow},${startCol}`;
+      if (visited.has(key)) return [];
+      if (!grid[startRow] || !grid[startRow][startCol]) return [];
+      visited.add(key);
+      const found = [{ row: startRow, col: startCol }];
+      for (const n of getNeighbors(startRow, startCol)) {
+        found.push(...floodConnected(n.row, n.col, visited));
+      }
+      return found;
+    }
+
+    function removeFloating() {
+      // Find all cells connected to row 0
+      const connected = new Set();
+      const cols0 = grid[0] ? grid[0].length : 0;
+      for (let col = 0; col < cols0; col++) {
+        if (grid[0][col]) floodConnected(0, col, connected);
+      }
+      let removed = 0;
+      for (let row = 0; row < ROWS; row++) {
+        const cols = grid[row] ? grid[row].length : 0;
+        for (let col = 0; col < cols; col++) {
+          if (grid[row][col] && !connected.has(`${row},${col}`)) {
+            grid[row][col] = null;
+            removed++;
+          }
+        }
+      }
+      return removed;
+    }
+
+    function checkWin() {
+      for (let row = 0; row < ROWS; row++) {
+        if (grid[row] && grid[row].some(c => c !== null)) return false;
+      }
+      return true;
+    }
+
+    function checkLose() {
+      const dangerRow = Math.floor((SHOOTER_Y - R * 2 - GRID_TOP) / (R * 1.72));
+      for (let row = dangerRow; row < ROWS; row++) {
+        if (grid[row] && grid[row].some(c => c !== null)) return true;
+      }
+      return false;
+    }
+
+    function placeBullet(row, col, char) {
+      if (!grid[row]) return;
+      grid[row][col] = char;
+
+      // Find matches
+      const visited = new Set();
+      const matches = flood(row, col, char, visited);
+
+      if (matches.length >= 3) {
+        score += matches.length * 10 * level;
+        for (const m of matches) grid[m.row][m.col] = null;
+        const floatRemoved = removeFloating();
+        score += floatRemoved * 15 * level;
+        document.getElementById('score').textContent = score;
+      }
+
+      if (checkWin()) {
+        gameOver = true; win = true;
+        document.getElementById('message').textContent = '🎉 Malena wins! All cleared!';
+        document.getElementById('restartBtn').style.display = 'inline-block';
+      } else if (checkLose()) {
+        gameOver = true; win = false;
+        document.getElementById('message').textContent = '💀 Too low! Game over!';
+        document.getElementById('restartBtn').style.display = 'inline-block';
+      }
+    }
+
+    function updateBullet() {
+      if (!bullet) return;
+
+      bullet.x += bullet.dx;
+      bullet.y += bullet.dy;
+
+      // Wall bounce
+      if (bullet.x < R) { bullet.x = R; bullet.dx = Math.abs(bullet.dx); }
+      if (bullet.x > W - R) { bullet.x = W - R; bullet.dx = -Math.abs(bullet.dx); }
+
+      // Hit ceiling
+      if (bullet.y - R <= GRID_TOP) {
+        bullet.y = GRID_TOP + R;
+        const snap = snapToGrid(bullet.x, bullet.y);
+        if (snap.row >= 0) placeBullet(snap.row, snap.col, bullet.char);
+        bullet = null;
+        return;
+      }
+
+      // Hit grid bubble
+      for (let row = 0; row < ROWS; row++) {
+        const cols = grid[row] ? grid[row].length : 0;
+        for (let col = 0; col < cols; col++) {
+          if (!grid[row][col]) continue;
+          const gx = colToX(col, row), gy = rowToY(row);
+          if (Math.hypot(bullet.x - gx, bullet.y - gy) < R * 1.9) {
+            const snap = snapToGrid(bullet.x, bullet.y);
+            if (snap.row >= 0) placeBullet(snap.row, snap.col, bullet.char);
+            bullet = null;
+            return;
+          }
+        }
+      }
+    }
+
+    function gameLoop() {
+      updateBullet();
+      draw();
+      animFrame = requestAnimationFrame(gameLoop);
+    }
+
+    function startGame() {
+      score = 0;
+      level = 1;
+      gameOver = false;
+      win = false;
+      bullet = null;
+      document.getElementById('score').textContent = '0';
+      document.getElementById('level').textContent = '1';
+      document.getElementById('message').textContent = '';
+      document.getElementById('restartBtn').style.display = 'none';
+      initGrid(5);
+      current = randChar();
+      next = randChar();
+      mouseX = W / 2;
+      mouseY = SHOOTER_Y - 100;
+    }
+
+    function restartGame() {
+      cancelAnimationFrame(animFrame);
+      startGame();
+      gameLoop();
+    }
+
+    canvas.addEventListener('mousemove', e => {
+      const rect = canvas.getBoundingClientRect();
+      mouseX = e.clientX - rect.left;
+      mouseY = e.clientY - rect.top;
+    });
+
+    canvas.addEventListener('click', e => {
+      if (gameOver) return;
+      const rect = canvas.getBoundingClientRect();
+      mouseX = e.clientX - rect.left;
+      mouseY = e.clientY - rect.top;
+      shoot();
+    });
+
+    canvas.addEventListener('touchstart', e => {
+      e.preventDefault();
+      if (gameOver) return;
+      const rect = canvas.getBoundingClientRect();
+      const t = e.touches[0];
+      mouseX = t.clientX - rect.left;
+      mouseY = t.clientY - rect.top;
+      shoot();
+    }, { passive: false });
+
+    startGame();
+    gameLoop();
+  </script>
+</body>
+</html>
